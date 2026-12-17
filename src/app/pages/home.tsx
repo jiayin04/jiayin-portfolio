@@ -8,6 +8,7 @@ import { Typewriter } from "react-simple-typewriter";
 import ContactForm from '../components/contact_form';
 import { supabase } from '@/lib/supabase';
 import { ProfileInfo } from '../models/type';
+import Tilt from '../desk/tilt';
 
 const HomePage = () => {
 
@@ -66,15 +67,15 @@ const HomePage = () => {
 
                 {/* Graphic */}
 
-                <div className="relative animate-fadeIn">
+                <Tilt className="animate-fadeIn rounded-3xl" max={14}>
                     <Image
                         src="/3D_Graphic_Coding.png"
                         alt="Profile Picture of Kok Jia Yin"
                         width={400}
                         height={500}
-                        className="md:rotate-6 rounded-3xl shadow-lg hover:scale-105 transition-transform duration-300"
+                        className="rounded-3xl shadow-lg"
                     />
-                </div>
+                </Tilt>
 
 
             </div>
