@@ -5,6 +5,7 @@ import ProjectCard from "../components/project_card";
 import { ProjectInterface } from "../models/interface";
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import Tilt from "../desk/tilt";
 
 const Project = () => {
 
@@ -73,7 +74,9 @@ const Project = () => {
                                 }}
                                 transition={{ duration: 0.6, ease: "easeIn" }}
                             >
-                                <ProjectCard project={project} />
+                                <Tilt className="h-full rounded-2xl" max={8} glare="#fb923c">
+                                    <ProjectCard project={project} />
+                                </Tilt>
                             </motion.div>
                         ))}
                     </motion.div>

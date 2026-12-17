@@ -120,3 +120,72 @@ body {
     scroll-margin-top: 100px;
   }
 }
+/* ---------- The Dreamer's Desk: custom cursor + click ripples ---------- */
+html.custom-cursor,
+html.custom-cursor * {
+  cursor: none !important;
+}
+
+.cursor-ripple {
+  position: fixed;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  border: 2px solid;
+  border-radius: 9999px;
+  pointer-events: none;
+  animation: cursor-ripple 0.7s ease-out forwards;
+}
+
+@keyframes cursor-ripple {
+  from {
+    transform: scale(1);
+    opacity: 0.9;
+  }
+  to {
+    transform: scale(5);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cursor-ripple {
+    animation: none;
+    display: none;
+  }
+}
+
+/* Thin, quiet scrollbars everywhere */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
+}
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.22);
+  border-radius: 9999px;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.4);
+}
+/* paper and cork surfaces get a darker thumb */
+.nice-scroll,
+.nice-scroll * {
+  scrollbar-color: rgba(59, 42, 26, 0.35) transparent;
+}
+.nice-scroll::-webkit-scrollbar-thumb {
+  background: rgba(59, 42, 26, 0.35);
+}
+/* the room scrolls between spots; the rail on the right shows where you are */
+html.room-mode {
+  scrollbar-width: none;
+}
+html.room-mode::-webkit-scrollbar {
+  display: none;
+}
