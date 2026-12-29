@@ -18,6 +18,15 @@ const spineName = (title: string) =>
     .pop()!
     .trim();
 const year = (p: ProjectInterface) => (p.created_at ? new Date(p.created_at).getFullYear() : "");
+
+const isGithubUrl = (value: string) => {
+  try {
+    const host = new URL(value).hostname.toLowerCase();
+    return host === "github.com" || host.endsWith(".github.com");
+  } catch {
+    return false;
+  }
+};
 const isVideo = (url: string) => /(^|\.)(youtube\.com|youtu\.be)(\/|$)/.test(url.replace(/^https?:\/\//, ""));
 
 export default function Shelf({ projects }: { projects: ProjectInterface[] }) {
@@ -198,7 +207,7 @@ function Page({ project, index, count, onTurn }: { project: ProjectInterface; in
                 className="flex min-h-11 items-center gap-2 rounded-md px-4 text-sm font-semibold text-white"
                 style={{ background: INK }}
               >
-                {project.project_link.includes("github.com") ? (
+                {isGithubUrl(project.project_link) ? (
                   <>
                     <Github size={16} /> Read the code
                   </>
