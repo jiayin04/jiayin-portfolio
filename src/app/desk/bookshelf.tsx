@@ -463,8 +463,12 @@ export default function Bookshelf({
     const inner = WIDTH - 0.12;
     const out: { x: number; w: number; h: number; lean: number }[] = [];
     let x = -inner / 2 + 0.02;
-    projects.slice(0, 16).forEach((_, i) => {
-      const w = 0.075 + seeded(i + 21) * 0.03;
+    // Every project gets a book. Once the shelf is full, all the books slim down a little to make room.
+    const natural = projects.map((_, i) => 0.075 + seeded(i + 21) * 0.03);
+    const room = inner - 0.04 - projects.length * 0.006;
+    const squeeze = Math.min(1, room / Math.max(0.001, natural.reduce((a, b) => a + b, 0)));
+    projects.forEach((_, i) => {
+      const w = natural[i] * squeeze;
       const h = 0.44 + seeded(i + 41) * 0.1;
       out.push({ x: x + w / 2, w, h, lean: 0 });
       x += w + 0.006;
@@ -519,7 +523,7 @@ export default function Bookshelf({
 
       {/* eye-level shelf: the projects */}
       <group position={[0, 0, 0.03]}>
-        {projects.slice(0, 16).map((p, i) => {
+        {projects.map((p, i) => {
           const b = layout.books[i];
           return (
             <ProjectBook
