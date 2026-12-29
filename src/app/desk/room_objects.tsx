@@ -521,6 +521,7 @@ export function Lamp({ on }: { on: boolean }) {
 export function PhotoFrame() {
   const tex = useTexture("/profilePic.jpg");
   useLayoutEffect(() => {
+    if (tex.colorSpace === THREE.SRGBColorSpace) return;
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.needsUpdate = true;
   }, [tex]);
@@ -703,26 +704,38 @@ const NOTE_SLOTS: { pos: [number, number]; rot: number }[] = [
   { pos: [0.43, -0.17], rot: -0.08 },
 ];
 
-/** Loads a remote photo as a texture without suspending; null until it arrives (or if it fails). */
+/** How many corkboard photos are still on their way; the splash waits for them. */
+export const photoLoads = { pending: 0 };
+
+/**
+ * Loads a remote photo as a texture without suspending; null until it arrives (or if it fails).
+ * The print is only a few centimetres wide in the room, so it is shrunk to 512px, and decoding
+ * happens off the main thread instead of freezing a frame per photo.
+ */
 function usePhoto(url?: string) {
   const [tex, setTex] = useState<THREE.Texture | null>(null);
   useEffect(() => {
     if (!url) return;
     let alive = true;
-    const loader = new THREE.TextureLoader();
-    loader.setCrossOrigin("anonymous");
-    loader.load(
-      url,
-      (t) => {
-        if (!alive) return t.dispose();
-        t.colorSpace = THREE.SRGBColorSpace;
-        setTex(t);
-      },
-      undefined,
-      () => undefined
-    );
+    let made: THREE.Texture | null = null;
+    photoLoads.pending++;
+    (async () => {
+      const res = await fetch(url);
+      if (!res.ok) return;
+      const bmp = await createImageBitmap(await res.blob(), { resizeWidth: 512, resizeQuality: "high", imageOrientation: "flipY" });
+      if (!alive) return bmp.close();
+      const t = new THREE.Texture(bmp);
+      t.flipY = false; // already flipped while decoding
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.needsUpdate = true;
+      made = t;
+      setTex(t);
+    })()
+      .catch(() => undefined)
+      .finally(() => photoLoads.pending--);
     return () => {
       alive = false;
+      made?.dispose();
     };
   }, [url]);
   return url ? tex : null;

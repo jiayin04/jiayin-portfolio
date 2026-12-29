@@ -2,7 +2,7 @@
 
 /* eslint-disable react-hooks/immutability -- react-three-fiber mutates three.js objects (camera, uniforms, textures) every frame by design. */
 
-import { Suspense, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
+import { memo, Suspense, useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Environment, Lightformer, PerformanceMonitor, Sparkles } from "@react-three/drei";
 import { Bloom, EffectComposer, N8AO, SMAA, ToneMapping, Vignette } from "@react-three/postprocessing";
@@ -31,6 +31,7 @@ import {
   MailHint,
   PaperPlane,
   PhotoFrame,
+  photoLoads,
   PlanetMobile,
   Room,
   Rug,
@@ -133,6 +134,20 @@ function Lighting({ revealed, dark, dim }: { revealed: number; dark: boolean; di
     if (moon.current) moon.current.intensity += ((dark ? 0.9 + share * 0.6 : 4.2) * (dim ? 0.25 : 1) - moon.current.intensity) * k;
   });
 
+  // Kept as one element: drei re-renders the whole reflection cube whenever these children
+  // change identity, which used to happen on every scroll step.
+  const reflections = useMemo(
+    () => (
+      <Environment resolution={256} frames={1} environmentIntensity={dark ? 0.35 : 0.8}>
+        <Lightformer form="rect" intensity={dark ? 1.5 : 3} color={dark ? "#8fa0ff" : "#ffffff"} position={[0.4, 2, -2.8]} scale={[1.6, 1.4, 1]} />
+        <Lightformer form="ring" intensity={4} color="#ffc98a" position={[-0.4, 1.5, -2]} scale={0.6} />
+        <Lightformer form="rect" intensity={1} color={dark ? "#c4b5fd" : "#ffe2c4"} position={[3, 2, 2]} scale={[3, 2, 1]} target={[0, 1, -2]} />
+        <Lightformer form="rect" intensity={0.6} color="#f2b880" position={[-3, 1, 1]} scale={[2, 2, 1]} target={[0, 1, -2]} />
+      </Environment>
+    ),
+    [dark]
+  );
+
   return (
     <>
       <ambientLight ref={ambient} intensity={0.05} color={dark ? "#9d8cff" : "#ffeedd"} />
@@ -159,17 +174,13 @@ function Lighting({ revealed, dark, dim }: { revealed: number; dark: boolean; di
       {!dark && <directionalLight position={[2, 3, 4]} intensity={0.55} color="#ffe9d2" />}
       {!dark && <hemisphereLight args={["#dbe9ff", "#c48d5c", 0.35]} />}
       {/* soft reflections for metal, glass and lacquer */}
-      <Environment resolution={256} frames={1} environmentIntensity={dark ? 0.35 : 0.8}>
-        <Lightformer form="rect" intensity={dark ? 1.5 : 3} color={dark ? "#8fa0ff" : "#ffffff"} position={[0.4, 2, -2.8]} scale={[1.6, 1.4, 1]} />
-        <Lightformer form="ring" intensity={4} color="#ffc98a" position={[-0.4, 1.5, -2]} scale={0.6} />
-        <Lightformer form="rect" intensity={1} color={dark ? "#c4b5fd" : "#ffe2c4"} position={[3, 2, 2]} scale={[3, 2, 1]} target={[0, 1, -2]} />
-        <Lightformer form="rect" intensity={0.6} color="#f2b880" position={[-3, 1, 1]} scale={[2, 2, 1]} target={[0, 1, -2]} />
-      </Environment>
+      {reflections}
     </>
   );
 }
 
-function Effects({ high, dark }: { high: boolean; dark: boolean }) {
+// memo: the composer rebuilds all of its passes on every re-render, so only let it when these two change.
+const Effects = memo(function Effects({ high, dark }: { high: boolean; dark: boolean }) {
   // daylight scenes are bright everywhere, so bloom and vignette are toned down or the room looks hazy
   const bloom = dark ? { luminanceThreshold: 0.95, intensity: 0.9 } : { luminanceThreshold: 1.1, intensity: 0.35 };
   const vig = dark ? 0.55 : 0.28;
@@ -192,7 +203,7 @@ function Effects({ high, dark }: { high: boolean; dark: boolean }) {
       <SMAA />
     </EffectComposer>
   );
-}
+});
 
 /**
  * Morning sunbeam: a soft shaft of light from the window down across the desk,
@@ -250,51 +261,128 @@ function SunBeam() {
   );
 }
 
-/**
- * Mounts its children out of sight (on a layer the camera doesn't draw), compiles
- * their shaders in the background with compileAsync, then shows them. Without this,
- * each new batch of objects froze the page while the GPU driver compiled shaders.
- */
-function Precompiled({ children }: { children: ReactNode }) {
-  const group = useRef<THREE.Group>(null);
-  const gl = useThree((s) => s.gl);
-  const scene = useThree((s) => s.scene);
-  const camera = useThree((s) => s.camera);
-  useEffect(() => {
-    const g = group.current;
-    if (!g) return;
-    let alive = true;
-    const setLayer = (n: number) => g.traverse((o) => o.layers.set(n));
-    setLayer(1);
-    gl.compileAsync(scene, camera)
-      .catch(() => {})
-      .then(() => alive && setLayer(0));
-    return () => {
-      alive = false;
-    };
-  }, [gl, scene, camera]);
-  return <group ref={group}>{children}</group>;
+const pause = (ms = 0) => new Promise<void>((r) => setTimeout(r, ms));
+
+/** Every texture a material will need, including the ones held in custom shader uniforms. */
+function texturesOf(scene: THREE.Scene) {
+  const found = new Set<THREE.Texture>();
+  const add = (v: unknown) => {
+    const t = v as THREE.Texture | null;
+    // render targets (the reflection cube) live on the GPU already
+    if (t && t.isTexture && !(t as THREE.Texture & { isRenderTargetTexture?: boolean }).isRenderTargetTexture && t.image) found.add(t);
+  };
+  scene.traverse((o) => {
+    const m = (o as THREE.Mesh).material;
+    if (!m) return;
+    for (const mat of Array.isArray(m) ? m : [m]) {
+      Object.values(mat).forEach(add);
+      const u = (mat as THREE.ShaderMaterial).uniforms;
+      if (u) Object.values(u).forEach((x) => add(x?.value));
+    }
+  });
+  return found;
 }
 
 /**
- * Builds the room in a few steps, counted in frames rather than milliseconds so
- * slow machines get more time: the hero view first, then the rest of the room,
- * then the sky. Spreads shader compiles and texture uploads over several frames
- * instead of one long freeze.
+ * Gets the whole room onto the graphics card while the splash is still up, so nothing
+ * is left to stutter once it lifts or the first time you scroll somewhere new:
+ * 1. compile every shader in the background, 2. upload textures one at a time,
+ * 3. draw everything once off-screen, including what the first view can't see.
+ * Nothing is drawn to the page meanwhile (the splash covers it anyway).
  */
-function Stager({ onStage }: { onStage: (n: number) => void }) {
-  const frames = useRef(0);
-  const stage = useRef(0);
-  useFrame(() => {
-    frames.current++;
-    const next = frames.current > 45 ? 4 : frames.current > 16 ? 3 : frames.current > 8 ? 2 : frames.current > 3 ? 1 : 0;
-    if (next !== stage.current) {
-      stage.current = next;
-      onStage(next);
+function Warmup({ go, onDone }: { go: boolean; onDone: () => void }) {
+  const gl = useThree((s) => s.gl);
+  const scene = useThree((s) => s.scene);
+  const camera = useThree((s) => s.camera);
+  // A positive priority takes drawing over from react-three-fiber; doing nothing skips it.
+  useFrame(() => {}, 1);
+
+  useEffect(() => {
+    if (!go) return;
+    let alive = true;
+    // Same kind of target the effects draw into. Shaders compiled for the page itself are a
+    // different variant and would all be compiled a second time on the first real frame.
+    const target = new THREE.WebGLRenderTarget(64, 36, { type: THREE.HalfFloatType });
+    const into = <T,>(fn: () => T) => {
+      const before = gl.getRenderTarget();
+      gl.setRenderTarget(target);
+      try {
+        return fn();
+      } finally {
+        gl.setRenderTarget(before);
+      }
+    };
+    (async () => {
+      for (let i = 0; alive && photoLoads.pending > 0 && i < 40; i++) await pause(50);
+      await pause(32); // let the last photo reach the board
+      if (!alive) return;
+      await into(() => gl.compileAsync(scene, camera));
+      for (const t of texturesOf(scene)) {
+        if (!alive) return;
+        gl.initTexture(t);
+        await pause();
+      }
+      if (!alive) return;
+      const culled: THREE.Object3D[] = [];
+      const hidden: THREE.Object3D[] = [];
+      scene.traverse((o) => {
+        if (o.frustumCulled) culled.push(o);
+        if (!o.visible) hidden.push(o);
+      });
+      culled.forEach((o) => (o.frustumCulled = false));
+      hidden.forEach((o) => (o.visible = true));
+      try {
+        into(() => gl.render(scene, camera));
+      } finally {
+        culled.forEach((o) => (o.frustumCulled = true));
+        hidden.forEach((o) => (o.visible = false));
+      }
+    })()
+      .catch((err) => console.warn("Room warm-up skipped:", err))
+      .finally(() => {
+        target.dispose();
+        if (alive) onDone();
+      });
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once, when the room is complete
+  }, [go, gl, scene, camera]);
+  return null;
+}
+
+/** Lifts the splash once real frames are coming through steadily (or after 1.5 s on slow machines). */
+function Steady({ onReady }: { onReady: () => void }) {
+  const s = useRef({ frames: 0, calm: 0, time: 0, done: false });
+  useFrame((_, dt) => {
+    const c = s.current;
+    if (c.done) return;
+    c.frames++;
+    c.time += dt;
+    c.calm = dt < 0.04 ? c.calm + 1 : 0;
+    if ((c.frames > 6 && c.calm >= 4) || (c.frames > 3 && c.time > 1.5)) {
+      c.done = true;
+      onReady();
     }
   });
   return null;
 }
+
+/** Tells the scene that everything beside it has mounted (nothing is still loading its image). */
+function Mounted({ onMounted }: { onMounted: () => void }) {
+  useEffect(() => onMounted(), [onMounted]);
+  return null;
+}
+
+/** Mounts the room in steps, a frame apart, so building it is never one long freeze. */
+function Stager({ onStage }: { onStage: (n: number) => void }) {
+  const stage = useRef(0);
+  useFrame(() => {
+    if (stage.current < LAST_STAGE) onStage(++stage.current);
+  });
+  return null;
+}
+const LAST_STAGE = 4;
 
 export default function DeskScene({
   progress,
@@ -322,14 +410,18 @@ export default function DeskScene({
   // Ambient occlusion is the priciest pass, so it is opt-in with ?hq.
   const [high] = useState(() => typeof window !== "undefined" && window.location.search.includes("hq"));
   const [stage, setStage] = useState(0);
-  const readyFired = useRef(false);
-  const onStage = (n: number) => {
-    setStage(n);
-    if (n >= 3 && !readyFired.current) {
-      readyFired.current = true;
-      onReady?.();
-    }
-  };
+  const [mounted, setMounted] = useState(false);
+  const [waited, setWaited] = useState(false);
+  const [warm, setWarm] = useState(false);
+  const [ready, setReady] = useState(false);
+  const declines = useRef(0);
+  const markMounted = useCallback(() => setMounted(true), []);
+  // Don't hold the splash for a slow connection: after 4 s, books and notes may arrive later.
+  useEffect(() => {
+    const t = window.setTimeout(() => setWaited(true), 4000);
+    return () => window.clearTimeout(t);
+  }, []);
+  const complete = mounted && ((data.loaded && fontsReady) || waited);
   const focusedObject = CHAPTERS[chapter]?.object;
   const shown = (id: ObjectId) => revealed >= REVEAL_AT[id];
   const common = (id: ObjectId) => ({ id, revealed: shown(id), focused: focusedObject === id, onSelect });
@@ -344,14 +436,21 @@ export default function DeskScene({
       gl={{ antialias: false, powerPreference: "high-performance", stencil: false }}
       onPointerMissed={() => setSceneCursor(null)}
     >
-      <PerformanceMonitor
-        onDecline={() => setDpr(Math.min(maxDpr, 0.85))}
-        onIncline={() => setDpr(maxDpr)}
-      />
+      {/* Starts after the splash (loading frames say nothing about speed). Each change of resolution
+          costs a hitch, so a machine that has struggled twice stays on the lighter setting. */}
+      {ready && (
+        <PerformanceMonitor
+          onDecline={() => {
+            declines.current++;
+            setDpr(Math.min(maxDpr, 0.85));
+          }}
+          onIncline={() => declines.current < 2 && setDpr(maxDpr)}
+        />
+      )}
       <color attach="background" args={[p.bg]} />
       <fog attach="fog" args={[p.bg, 7, 16]} />
       <CameraRig progress={progress} />
-      {stage < 4 && <Stager onStage={onStage} />}
+      {stage < LAST_STAGE && <Stager onStage={setStage} />}
       <Lighting revealed={revealed} dark={dark} dim={jarOpen} />
 
       <Suspense fallback={null}>
@@ -400,8 +499,7 @@ export default function DeskScene({
           <ShelfLight revealed={shown("bookshelf")} />
         </group>
         {stage >= 2 && (
-          <Suspense fallback={null}>
-            <Precompiled>
+          <>
         <Interactive {...common("corkboard")} position={[2.62, 1.82, WALL_Z + 0.03]} glowAt={[0, 0, 0.5]} tilt={false}>
           <Corkboard experiences={data.experiences} revealed={shown("corkboard")} fontsReady={fontsReady} />
         </Interactive>
@@ -409,33 +507,26 @@ export default function DeskScene({
         <group position={[-2.55, 0, WALL_Z + 0.23]}>
           <Bookshelf dark={dark} projects={data.projects} revealed={shown("bookshelf")} openIndex={openBook} fontsReady={fontsReady} onOpen={onOpenBook} />
         </group>
-
-            </Precompiled>
-          </Suspense>
+          </>
         )}
-        {stage >= 3 && !dark && (
-          <Precompiled>
-            <SunBeam />
-          </Precompiled>
-        )}
-        {stage >= 3 && (
-          <Suspense fallback={null}>
-            <Precompiled>
-              <Outdoors />
-            </Precompiled>
-          </Suspense>
-        )}
-        {stage >= 4 && (
-          <Precompiled>
-            <SkillSky skills={data.skills} active={jarOpen} jarWorld={JAR_POS} category={skyCat} focus={skyFocus} />
-          </Precompiled>
-        )}
+        {stage >= 3 && !dark && <SunBeam />}
+        {stage >= 3 && <Outdoors />}
+        {stage >= 4 && <SkillSky skills={data.skills} active={jarOpen} jarWorld={JAR_POS} category={skyCat} focus={skyFocus} />}
+        {stage >= LAST_STAGE && <Mounted onMounted={markMounted} />}
 
         <FloorPlant visible={revealed >= CHAPTERS.length - 1} />
 
       </Suspense>
 
-      <Effects high={high} dark={dark} />
+      {warm ? <Effects high={high} dark={dark} /> : <Warmup go={complete} onDone={() => setWarm(true)} />}
+      {warm && !ready && (
+        <Steady
+          onReady={() => {
+            setReady(true);
+            onReady?.();
+          }}
+        />
+      )}
     </Canvas>
   );
 }

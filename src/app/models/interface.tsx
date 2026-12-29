@@ -17,7 +17,7 @@ export interface ExperienceInterface {
   image?: string;
   from_date: Date;
   to_date: Date | null;
-  category: "General" | "Competition" | "Event" | "Job";
+  category: "General" | "Competition" | "Event" | "Job" | "Leadership" | "Certification";
   proof_link: string;
   organization: string;
 }

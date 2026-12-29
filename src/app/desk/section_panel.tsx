@@ -12,7 +12,7 @@ import type { ExperienceInterface } from "../models/interface";
 import type { ProfileInfo } from "../models/type";
 import { iconComponents } from "../utils/icons";
 import { BOOK_COLORS, CHAPTERS, type PanelKey } from "./chapters";
-import type { PortfolioData } from "./use_portfolio_data";
+import { dateLabel, isCurrentRole, type PortfolioData } from "./use_portfolio_data";
 
 /**
  * Close-up views of the objects in the room. Instead of a generic side
@@ -163,18 +163,15 @@ function LetterView() {
 /* ------------------------------------------------------------------ */
 
 // Calm, paper-like tints that sit with the room's wood, navy and lamp light.
-const NOTE_TINT: Record<string, string> = { Job: "#d6e2ec", Competition: "#f1dcae", Event: "#f4e8a6", General: "#dfe6cf" };
-const FILTERS = ["All", "Job", "Competition", "Event"] as const;
+const NOTE_TINT: Record<string, string> = { Job: "#d6e2ec", Leadership: "#d9e0c6", Certification: "#ead9c0", Competition: "#f1dcae", Event: "#f4e8a6", General: "#dfe6cf" };
+const FILTERS = ["All", "Job", "Leadership", "Competition", "Event", "Certification"] as const;
 const CORK: CSSProperties = {
   backgroundColor: "#b78a58",
   backgroundImage:
     "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='c'><feTurbulence type='fractalNoise' baseFrequency='.55' numOctaves='2' seed='4'/><feColorMatrix values='0 0 0 0 .3  0 0 0 0 .18  0 0 0 0 .08  0 0 0 .55 0'/></filter><rect width='100%' height='100%' filter='url(%23c)'/></svg>\"), radial-gradient(ellipse at 50% 40%, rgba(255,220,170,0.25), transparent 70%)",
 };
 
-const fmt = (d: Date | string | null) => (d ? new Date(d).toLocaleDateString("en-GB", { month: "short", year: "numeric" }) : "");
-// No end date means a one-off moment (an event, a competition day), not something still going on.
-const span = (e: ExperienceInterface) => (e.to_date && fmt(e.to_date) !== fmt(e.from_date) ? `${fmt(e.from_date)} → ${fmt(e.to_date)}` : fmt(e.from_date));
-const CAT_ICON: Record<string, string> = { Job: "💼", Competition: "🏆", Event: "🎟️", General: "📌" };
+const CAT_ICON: Record<string, string> = { Job: "💼", Leadership: "⭐", Certification: "📜", Competition: "🏆", Event: "🎟️", General: "📌" };
 
 /** The photo, if there is one, as a taped polaroid. */
 function Polaroid({ src, alt, tilt }: { src?: string; alt: string; tilt: number }) {
@@ -199,7 +196,7 @@ function Milestone({ e, i, onOpen }: { e: ExperienceInterface; i: number; onOpen
       <p className={`${hand} text-[19px] leading-tight`}>{e.title}</p>
       <p className="mt-0.5 text-xs font-medium opacity-70">{e.organization}</p>
       <p className="mt-2 text-[11px] font-bold uppercase tracking-wider opacity-60">
-        {span(e)}
+        {dateLabel(e)}
       </p>
     </>
   );
@@ -227,6 +224,30 @@ function Milestone({ e, i, onOpen }: { e: ExperienceInterface; i: number; onOpen
           🏆
         </span>
         {body}
+      </div>
+    );
+  } else if (e.category === "Leadership") {
+    // a name badge on a lanyard clip
+    card = (
+      <div className={`${base} overflow-hidden rounded-lg p-4 pt-9`} style={paper("#fdfcf4")}>
+        <span className="absolute inset-x-0 top-0 flex h-6 items-end justify-center bg-[#4f6245] pb-0.5 text-[10px] font-bold uppercase tracking-[0.3em] text-[#fdf3d8]">
+          {isCurrentRole(e) ? "Current role" : "Role"}
+        </span>
+        {body}
+      </div>
+    );
+  } else if (e.category === "Certification") {
+    // a framed certificate with a wax seal
+    card = (
+      <div className={`${base} border border-[#b08d57] p-4 pb-9 pt-6`} style={{ ...paper("#fffaf0"), outline: "1px solid #b08d57", outlineOffset: -7 }}>
+        <span className="mb-2 block text-center text-[10px] font-bold uppercase tracking-[0.3em] text-[#8a6a35]">Certified</span>
+        {body}
+        <span
+          className="absolute bottom-2 right-3 flex h-9 w-9 items-center justify-center rounded-full text-sm text-[#fdf3d8] shadow-md"
+          style={{ background: "radial-gradient(circle at 35% 30%, #a63a4a, #7a1d2c 70%)" }}
+        >
+          ✓
+        </span>
       </div>
     );
   } else if (e.category === "Event") {
@@ -300,7 +321,7 @@ function MilestoneDetail({ e, onClose }: { e: ExperienceInterface; onClose: () =
         )}
         <div className="flex min-w-0 flex-1 flex-col">
           <p className="text-[10px] font-bold uppercase tracking-[0.3em] opacity-60">
-            {CAT_ICON[e.category] ?? "📌"} {e.category} · {span(e)}
+            {CAT_ICON[e.category] ?? "📌"} {e.category} · {dateLabel(e)}
           </p>
           <p className={`${hand} mt-2 text-3xl leading-tight`}>{e.title}</p>
           <p className="mt-1 text-sm font-semibold opacity-70">{e.organization}</p>
@@ -699,7 +720,7 @@ function CatalogueView({ data, onOpenBook }: { data: PortfolioData; onOpenBook: 
   return (
     <div className="mx-auto w-[min(94vw,1000px)] rounded-xl p-4 shadow-2xl" style={{ background: "linear-gradient(135deg,#6b4226,#3f2614)" }}>
       <div className="grid max-h-[72vh] grid-cols-1 gap-5 overflow-y-auto rounded-md bg-[#2a1a0e]/60 p-6 sm:grid-cols-2 lg:grid-cols-3">
-        {data.projects.slice(0, 16).map((p, i) => {
+        {data.projects.map((p, i) => {
           const pal = BOOK_COLORS[i % BOOK_COLORS.length];
           return (
             <motion.button

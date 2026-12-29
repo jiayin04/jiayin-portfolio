@@ -15,10 +15,13 @@ export interface PortfolioData {
   projects: ProjectInterface[];
   skills: SkillItem[];
   experiences: ExperienceInterface[];
+  /** True once the content has arrived (or failed), so the room can finish building behind the splash. */
+  loaded: boolean;
 }
 
 /* Only used when the URL has ?demo, so the room can be previewed without Supabase. */
 const DEMO: PortfolioData = {
+  loaded: true,
   projects: Array.from({ length: 9 }).map((_, i) => ({
     title: ["Weather Buddy", "Campus Eats", "Study Timer", "Budget Bear", "Pixel Garden", "Chat Room", "Task Board", "Portfolio v1", "Recipe Box"][i],
     description: "A demo project used only for previewing the bookshelf. Your real projects load from Supabase.",
@@ -47,7 +50,7 @@ const DEMO: PortfolioData = {
 
 export function usePortfolioData(): PortfolioData {
   const [isDemo] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).has("demo"));
-  const [data, setData] = useState<PortfolioData>(() => (isDemo ? DEMO : { projects: [], skills: [], experiences: [] }));
+  const [data, setData] = useState<PortfolioData>(() => (isDemo ? DEMO : { projects: [], skills: [], experiences: [], loaded: false }));
 
   useEffect(() => {
     if (isDemo) return;
@@ -69,6 +72,7 @@ export function usePortfolioData(): PortfolioData {
       if (s.error) console.error("Error fetching skills:", s.error.message);
       if (e.error) console.error("Error fetching experiences:", e.error.message);
       setData({
+        loaded: true,
         projects: (p.data as ProjectInterface[]) ?? [],
         skills: ((s.data ?? []) as { name: string; description: string; icon_name: string; categories?: { name: string } }[]).map((x) => ({
           name: x.name,
@@ -85,6 +89,19 @@ export function usePortfolioData(): PortfolioData {
   }, [isDemo]);
 
   return data;
+}
+
+const monthYear = (d: Date | string | null) => (d ? new Date(d).toLocaleDateString("en-GB", { month: "short", year: "numeric" }) : "");
+
+/** A role Jia Yin still holds: a Leadership entry with no end date. Any other entry with no end date is a one-off moment. */
+export const isCurrentRole = (e: ExperienceInterface) => e.category === "Leadership" && !e.to_date;
+
+/** The date label shown on every experience, e.g. "Jan 2026 → Present", "Aug 2024 → Jan 2025" or "Jun 2024". */
+export function dateLabel(e: ExperienceInterface): string {
+  const from = monthYear(e.from_date);
+  if (isCurrentRole(e)) return `${from} → Present`;
+  const to = monthYear(e.to_date);
+  return to && to !== from ? `${from} → ${to}` : from;
 }
 
 /** Skill categories in the order they first appear, each with its skills. */

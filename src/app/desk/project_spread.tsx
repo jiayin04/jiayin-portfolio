@@ -14,7 +14,6 @@ import { BOOK_COLORS } from "./chapters";
  * page (with content on both sides) around the spine.
  */
 
-const MAX = 16;
 const INK = "#2b2236";
 const PAPER = "#fbf6ea";
 
@@ -225,7 +224,7 @@ function RightPage({
             onMouseEnter={(e) => (e.currentTarget.style.background = palette.cover)}
             onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
           >
-            <Sparkles size={15} className="transition-transform group-hover:rotate-45" /> Try it live
+            <Sparkles size={15} className="transition-transform group-hover:rotate-45" /> {/youtu\.?be/.test(project.demo_link) ? "Watch the demo" : "Try it live"}
           </a>
         )}
       </div>
@@ -310,7 +309,7 @@ function Storybook({
   onClose: () => void;
   onIndex: (i: number) => void;
 }) {
-  const count = Math.min(projects.length, MAX);
+  const count = projects.length;
   const [left, setLeft] = useState(start);
   const [right, setRight] = useState(start);
   const [flip, setFlip] = useState<Flip | null>(null);

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
+import { preload } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { useTheme } from "next-themes";
 import { ChevronDown, List, Sparkles, Zap } from "lucide-react";
@@ -11,8 +12,10 @@ import SectionPanel from "./section_panel";
 import RoomNav from "./room_nav";
 import ProjectSpread from "./project_spread";
 import { skillCategories, usePortfolioData } from "./use_portfolio_data";
+import { useChapterWheel } from "./use_chapter_wheel";
 
-const DeskScene = dynamic(() => import("./desk_scene"), { ssr: false });
+const loadScene = () => import("./desk_scene");
+const DeskScene = dynamic(loadScene, { ssr: false });
 
 const scrollToChapter = (i: number) => window.scrollTo({ top: i * window.innerHeight, behavior: "smooth" });
 const SKILLS = CHAPTERS.findIndex((c) => c.id === "skills");
@@ -199,6 +202,9 @@ export default function DeskExperience({ onQuickView }: { onQuickView: () => voi
   // doesn't hold the splash back from appearing.
   const [sceneOn, setSceneOn] = useState(false);
   useEffect(() => {
+    // Fetch the room's code and its biggest picture side by side, not one after the other.
+    loadScene();
+    preload("/galaxy_room.jpg", { as: "image", crossOrigin: "anonymous" });
     let r2 = 0;
     const r1 = requestAnimationFrame(() => (r2 = requestAnimationFrame(() => setSceneOn(true))));
     return () => {
@@ -212,7 +218,7 @@ export default function DeskExperience({ onQuickView }: { onQuickView: () => voi
   }, []);
   // Never keep the veil up forever, even if the 3D view is slow to start.
   useEffect(() => {
-    const t = window.setTimeout(markReady, 9000);
+    const t = window.setTimeout(markReady, 12000);
     return () => window.clearTimeout(t);
   }, [markReady]);
   const [openBook, setOpenBook] = useState<number | null>(null);
@@ -275,6 +281,24 @@ export default function DeskExperience({ onQuickView }: { onQuickView: () => voi
     window.setTimeout(() => setPanel("connect"), 1300);
   }, []);
 
+  // Travel to the skills stop first, then uncork the jar on arrival (or forget it if you go elsewhere).
+  const jarWait = useRef(0);
+  const visitJar = useCallback(() => {
+    window.clearInterval(jarWait.current);
+    scrollToChapter(SKILLS);
+    const started = performance.now();
+    jarWait.current = window.setInterval(() => {
+      const waited = performance.now() - started;
+      const there = Math.abs(progress.current - SKILLS) < 0.02;
+      if (there && waited > 700) {
+        setSkyCat(0);
+        setJarOpen(true);
+      } else if (waited < 4000) return;
+      window.clearInterval(jarWait.current);
+    }, 100);
+  }, []);
+  useEffect(() => () => window.clearInterval(jarWait.current), []);
+
   const goTo = (id: ObjectId) => {
     const idx = CHAPTERS.findIndex((c) => c.object === id);
     if (idx !== -1 && idx !== chapter && chapter !== CHAPTERS.length - 1) scrollToChapter(idx);
@@ -284,10 +308,7 @@ export default function DeskExperience({ onQuickView }: { onQuickView: () => voi
     (id: ObjectId) => {
       if (id === "lamp") return setLampOn((v) => !v);
       if (id === "window") return setWish((w) => w + 1);
-      if (id === "jar") {
-        goTo("jar");
-        return toggleJar();
-      }
+      if (id === "jar") return chapter === SKILLS ? toggleJar() : visitJar();
       if (id === "plane") return sendPlane();
       const key = PANEL_FOR_OBJECT[id];
       if (!key) return;
@@ -320,7 +341,15 @@ export default function DeskExperience({ onQuickView }: { onQuickView: () => voi
   const closePanel = useCallback(() => setPanel(null), []);
   const closeBook = useCallback(() => setOpenBook(null), []);
   const ctaLabel = current.action?.type === "burst" && jarOpen ? "Put the stars back" : current.cta;
-  const hideCard = openBook !== null || panel !== null;
+  // The skills stop keeps its card while the sky is open (it holds "Put the stars back"); no other stop does.
+  const hideCard = openBook !== null || panel !== null || (jarOpen && chapter !== SKILLS);
+
+  // Scrolling moves one stop at a time, except while a book or close-up is open.
+  const wheelOff = useRef(false);
+  useEffect(() => {
+    wheelOff.current = openBook !== null || panel !== null;
+  }, [openBook, panel]);
+  useChapterWheel(CHAPTERS.length, scrollToChapter, wheelOff);
 
   return (
     <>
@@ -454,10 +483,6 @@ export default function DeskExperience({ onQuickView }: { onQuickView: () => voi
                       key={id}
                       onClick={() => {
                         if (id === "bookshelf") return scrollToChapter(PROJECTS);
-                        if (id === "jar") {
-                          scrollToChapter(SKILLS);
-                          return window.setTimeout(() => { setSkyCat(0); setJarOpen(true); }, 900);
-                        }
                         onSelect(id);
                       }}
                       data-cursor={OBJECT_STYLE[id].cursor}
